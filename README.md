@@ -6,16 +6,16 @@ AtCoder を少し便利にする [Tampermonkey](https://www.tampermonkey.net/) �
 
 | スクリプト | できること | インストール |
 | --- | --- | --- |
-| [AtCoder 正解者数表示](#atcoder-正解者数表示) | 問題一覧に正解者数 / 提出者数の列を出します。ABC の問題ページでは、後ろの問題の方が解かれていれば知らせます | [インストール](https://github.com/hal-mat/atcoder-userscripts/raw/main/atcoder-solver-count.user.js) |
-| [AtCoder 部分列・部分文字列ハイライト](#atcoder-部分列部分文字列ハイライト) | 問題文の「部分文字列」「部分列」などを色分けして、読み違いを防ぎます | [インストール](https://github.com/hal-mat/atcoder-userscripts/raw/main/atcoder-sequence-highlight.user.js) |
+| [AtCoder 正解者数表示](#atcoder-正解者数表示) | 問題一覧に正解者数 / 提出者数の列を出します。ABC の問題ページでは、後ろの問題の方が解かれていれば知らせます | [Greasy Fork](https://greasyfork.org/ja/scripts/607462) / [GitHub](https://github.com/hal-mat/atcoder-userscripts/raw/main/atcoder-solver-count.user.js) |
+| [AtCoder 部分列・部分文字列ハイライト](#atcoder-部分列部分文字列ハイライト) | 問題文の「部分文字列」「部分列」などを色分けして、読み違いを防ぎます | [Greasy Fork](https://greasyfork.org/ja/scripts/607463) / [GitHub](https://github.com/hal-mat/atcoder-userscripts/raw/main/atcoder-sequence-highlight.user.js) |
 
 ## 導入
 
 1. ブラウザーに [Tampermonkey](https://www.tampermonkey.net/) を入れます。
-2. 上の表の「インストール」を開くと、Tampermonkey のインストール画面が出ます。「インストール」を押します。
+2. 上の表の「Greasy Fork」を開いて「スクリプトをインストール」を押すか、「GitHub」を開きます。Tampermonkey のインストール画面が出たら「インストール」を押します。
 3. Chrome / Edge では、拡張機能の詳細画面で「ユーザースクリプトを許可」をオンにします。ブラウザーのバージョンによって設定の場所が違うので、[Tampermonkey の案内](https://www.tampermonkey.net/faq.php#Q209)を確認してください。
 
-新しい版が出ると、Tampermonkey が自動で確認して更新します。
+新しい版が出ると、Tampermonkey が自動で確認して更新します。Greasy Fork から入れた場合は Greasy Fork から、GitHub から入れた場合は GitHub から更新されます。どちらも同じスクリプトですが、Greasy Fork への反映は少し遅れることがあります。
 
 ## AtCoder 正解者数表示
 
