@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ゲーミング文字列 — プレビュー</title>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 36px; background: #fff8ed; color: #29231d; font-family: "Yu Gothic", "Meiryo", sans-serif; }
+    main { max-width: 920px; margin: auto; }
+    .eyebrow { color: #b45105; font-size: 13px; letter-spacing: .16em; font-weight: 700; }
+    h1 { font-size: 42px; margin: 8px 0 4px; letter-spacing: -.04em; }
+    .intro { margin: 0 0 24px; color: #786651; font-size: 15px; }
+    #task-statement { padding: 26px 32px; background: #fff; border: 1px solid #e7d6bf; border-radius: 16px; box-shadow: 0 12px 40px #9c5b1210; }
+    #task-statement h2 { font-size: 19px; margin: 0 0 14px; }
+    #task-statement p { font-size: 25px; line-height: 2.15; margin: 8px 0; }
+    #task-statement .english { font-size: 22px; color: #6b5b4b; }
+    .footer { margin-top: 16px; font-size: 12px; color: #8e7d69; }
+    .ac-sequence-notice { display: none; }
+    @media (max-width: 600px) {
+        body { padding: 20px; }
+        h1 { font-size: 32px; }
+        #task-statement { padding: 18px; }
+        #task-statement p { font-size: 20px; }
+    }
+</style>
+<main>
+    <div class="eyebrow">読むときに見逃したくない単語、光らせました。</div>
+    <h1>ゲーミング文字列</h1>
+    <p class="intro">オレンジ × 玉虫色 × 発光</p>
+    <section id="task-statement">
+        <h2>問題文を読むときのイメージ</h2>
+        <p>文字列 <var>S</var> の <strong>部分文字列</strong> を選んでください。</p>
+        <p>途中を飛ばせるのは <strong>部分列</strong> のほうです。</p>
+        <p class="english">substring ≠ subsequence</p>
+        <p class="english">連続<strong>部分列</strong> / contiguous subsequence</p>
+    </section>
+    <div class="footer">Tampermonkey用スクリプトの表示デモ / 問題文は説明用のサンプル</div>
+</main>
+<script src="atcoder-sequence-highlight.user.js"></script>
+<script>
+    // GIF用に同じCSSアニメーションの任意の時刻を表示する。通常はそのまま動く。
+    const frame = new URLSearchParams(location.search).get('frame');
+    if (frame !== null && Number.isFinite(Number(frame))) {
+        const style = document.createElement('style');
+        const seconds = Math.max(0, Math.min(2.4, Number(frame)));
+        style.textContent = `mark[data-ac-sequence-kind="contiguous"] {
+            animation-play-state: paused !important;
+            animation-delay: -${seconds}s !important;
+        }`;
+        document.head.append(style);
+    }
+</script>
+</html>
