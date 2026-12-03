@@ -2,9 +2,9 @@
 // @name         AtCoder 正解者数表示
 // @name:en      AtCoder Solver Count
 // @namespace    https://github.com/hal-mat/atcoder-userscripts
-// @version      1.2.1
-// @description  問題一覧に問題ごとの正解者数 / 提出者数を表示し、ABC の B 問題以降では後ろの問題の方が解かれていれば知らせます。
-// @description:en Shows accepted / submitted user counts on AtCoder task lists, and on ABC task pages (B and later) alerts when a later problem has more solvers.
+// @version      1.3.0
+// @description  問題一覧と各問題のページに正解者数 / 提出者数を表示し、ABC の B 問題以降では後ろの問題の方が解かれていれば知らせます。
+// @description:en Shows accepted / submitted user counts on AtCoder task lists and task pages, and on ABC task pages (B and later) alerts when a later problem has more solvers.
 // @author       hal-mat
 // @license      Apache-2.0
 // @homepageURL  https://github.com/hal-mat/atcoder-userscripts
@@ -22,8 +22,10 @@
 (() => {
     'use strict';
 
-    // 問題一覧: 開催中は公式順位表の自動更新と同じ 80〜100 秒間隔で取り直します。false にすると読み込み時だけ取得します。
+    // 開催中は公式順位表の自動更新と同じ 80〜100 秒間隔で正解者数を取り直します。false にすると読み込み時だけ取得します。
     const AUTO_REFRESH = true;
+    // 問題ページ: その問題の正解者数 / 提出者数を、実行時間制限の行に表示します。false で無効。
+    const TASK_COUNT = true;
     // 問題ページ: 後ろの問題の方が正解者が多ければ alert で知らせます（旧 HalMatAtcoderExtension）。false で無効。
     const NEXT_HINT = true;
     const NEXT_HINT_CONTESTS = /^abc/;
@@ -51,6 +53,7 @@
     const TEXT = {
         ja: {
             head: '正解者数',
+            tries: '提出者数',
             headTitle: '順位表から集計した正解者数 / 提出者数です。コンテスト時間外の提出は含みません。',
             refresh: '順位表から取り直す',
             loading: '読込中…',
@@ -73,6 +76,7 @@
         },
         en: {
             head: 'Solved',
+            tries: 'Submitted',
             headTitle: 'Accepted / submitted users, counted from the standings. Submissions outside the contest are not included.',
             refresh: 'Reload from the standings',
             loading: 'Loading…',
@@ -120,7 +124,7 @@
         if (stats.fixed || Date.now() - contestEndsAt > TTL_FINAL) return TTL_FINAL;
         return TTL_RECENT;
     }
-    // minTtl: 開催中でもこの時間までは保存済みの集計を使う（問題ページ用）。
+    // minTtl: 開催中でもこの時間までは保存済みの集計を使う（問題ページの通知用）。
     const isFresh = (stats, minTtl = 0) => !!stats && Date.now() - stats.at < Math.max(ttlOf(stats), minTtl);
 
     function readCache() {
@@ -201,10 +205,206 @@
         return { at: Date.now(), fixed: data.Fixed === true, frozen, participants, tasks };
     }
 
-    async function refreshStats() {
-        const stats = await fetchStats();
-        saveStats(stats);
-        return stats;
+    // 問題ページの表示と通知が同時に取りに行っても、10MB の取得は 1 回にまとめる。
+    let refreshing = null;
+    function refreshStats() {
+        refreshing ??= fetchStats()
+            .then(stats => {
+                saveStats(stats);
+                return stats;
+            })
+            .finally(() => {
+                refreshing = null;
+            });
+        return refreshing;
+    }
+
+    // ===== 共通: 表示の取得・自動更新と部品 =====
+
+    // 問題一覧と問題ページで共通の、取得・自動更新・↻ の状態。render は状態が変わるたびに呼ばれる。
+    function createUpdater(render) {
+        const state = { current: loadStats(), error: null, busy: false, coolUntil: 0 };
+        let inFlight = null;
+        let timer = 0;
+
+        const canAutoRefresh = () => AUTO_REFRESH && isLive() && !(state.error && FATAL.has(state.error.kind));
+        const canRefresh = () => !state.busy && Date.now() >= state.coolUntil;
+
+        function schedule() {
+            clearTimeout(timer);
+            if (!canAutoRefresh()) return;
+            const [min, max] = REFRESH_INTERVAL;
+            // 隠れているタブでは取りに行かず、表示に戻ったときに取り直す。
+            timer = setTimeout(() => {
+                if (!document.hidden) update();
+            }, min + Math.random() * (max - min));
+        }
+
+        function update(force = false) {
+            inFlight ??= (async () => {
+                const cached = loadStats();
+                if (!force && isFresh(cached)) {
+                    state.current = cached;
+                    state.error = null;
+                    return;
+                }
+                // 取り直している間も、古い集計があれば表示しておく。
+                state.current = cached ?? state.current;
+                state.busy = true;
+                render();
+                try {
+                    state.current = await refreshStats();
+                    state.error = null;
+                } catch (e) {
+                    state.error = e instanceof LoadError ? e : new LoadError('failed');
+                    if (!(e instanceof LoadError)) console.warn('[AtCoder 正解者数]', e);
+                } finally {
+                    state.busy = false;
+                    state.coolUntil = Date.now() + COOL_DOWN;
+                    setTimeout(render, COOL_DOWN); // ↻ を押せる状態に戻す
+                }
+            })().finally(() => {
+                inFlight = null;
+                render();
+                schedule();
+            });
+            return inFlight;
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden || !canAutoRefresh()) return;
+            if (!state.current || Date.now() - state.current.at >= REFRESH_INTERVAL[0]) update();
+        });
+
+        return {
+            state,
+            update,
+            canRefresh,
+            refresh() {
+                if (canRefresh()) update(true);
+            },
+        };
+    }
+
+    // 表示の言語と、問題一覧・問題ページで共通の部品。sample は言語の判定に使うページ上の文字列。
+    function createView(sample) {
+        const lang = ['ja', 'en'].includes(window.LANG) ? window.LANG : /[぀-ヿ一-鿿]/.test(sample) ? 'ja' : 'en';
+        const T = TEXT[lang];
+        const locale = lang === 'ja' ? 'ja-JP' : 'en-US';
+        const percent = (n, d) => (d ? `${(100 * n / d).toFixed(1)}%` : '-');
+
+        function formatTime(at, withDate = false) {
+            const date = new Date(at);
+            return withDate
+                ? date.toLocaleString(locale, { hour12: false })
+                : date.toLocaleTimeString(locale, { hour12: false });
+        }
+
+        function makeButton() {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'ac-solver-refresh';
+            button.textContent = '↻';
+            button.title = T.refresh;
+            button.setAttribute('aria-label', T.refresh);
+            return button;
+        }
+
+        function renderStatus(el, { busy, error, current }) {
+            el.classList.remove('is-error');
+            el.replaceChildren();
+            if (busy) {
+                el.textContent = T.loading;
+            } else if (error) {
+                el.classList.add('is-error');
+                if (error.kind === 'login') {
+                    const link = document.createElement('a');
+                    link.href = `/login?continue=${encodeURIComponent(location.href)}`;
+                    link.textContent = T.errors.login;
+                    el.append(link);
+                } else {
+                    el.textContent = T.errors[error.kind];
+                }
+            } else if (current && (isLive() || current.frozen)) {
+                el.textContent = `${current.frozen ? `${T.frozen} ` : ''}${T.asOf(formatTime(current.at))}`;
+            }
+        }
+
+        function summaryTitle({ error, current }) {
+            const lines = [T.headTitle];
+            if (current) {
+                lines.push(T.participants(current.participants), T.fetchedAt(formatTime(current.at, true)));
+                if (current.frozen) lines.push(T.frozenNote);
+            }
+            if (error) lines.push(T.errorTitle[error.kind]);
+            return lines.join('\n');
+        }
+
+        function countsTitle({ ac, tries, pending }, participants) {
+            return [
+                T.cell(ac, tries),
+                T.rates(percent(ac, tries), percent(ac, participants)),
+                pending ? T.pending(pending) : '',
+            ].filter(Boolean).join('\n');
+        }
+
+        function acText(ac) {
+            const span = document.createElement('span');
+            span.className = 'ac-solver-ac';
+            span.textContent = String(ac);
+            return span;
+        }
+
+        return { T, makeButton, renderStatus, summaryTitle, countsTitle, acText };
+    }
+
+    function installStyle() {
+        if (document.getElementById(STYLE_ID)) return;
+        const style = document.createElement('style');
+        style.id = STYLE_ID;
+        style.textContent = `
+            .ac-solver-cell {
+                font-variant-numeric: tabular-nums;
+                /* 帯の長さ = 参加者（1回以上提出）のうち正解した割合 */
+                background-image: linear-gradient(90deg, rgba(0, 170, 62, .16) var(--ac-solver-rate, 0%), transparent 0);
+                background-repeat: no-repeat;
+            }
+            .ac-solver-ac {
+                color: #00aa3e;
+                font-weight: bold;
+            }
+            .ac-solver-tries {
+                color: #888;
+                font-size: 90%;
+            }
+            .ac-solver-refresh {
+                margin-left: .25em;
+                padding: 0 .2em;
+                border: 0;
+                background: none;
+                color: #337ab7;
+                font-weight: normal;
+                line-height: 1;
+            }
+            .ac-solver-refresh:disabled {
+                color: #ccc;
+            }
+            .ac-solver-status {
+                display: block;
+                color: #888;
+                font-size: 11px;
+                font-weight: normal;
+            }
+            .ac-solver-status.is-inline {
+                display: inline;
+                margin-left: .3em;
+            }
+            .ac-solver-status.is-error,
+            .ac-solver-status.is-error a {
+                color: #c9302c;
+            }
+        `;
+        document.head.append(style);
     }
 
     // ===== 問題一覧: 正解者数の列 =====
@@ -223,19 +423,13 @@
         if (!table || table.querySelector('.ac-solver-head')) return;
 
         const headRow = table.tHead.rows[table.tHead.rows.length - 1];
-        const lang = ['ja', 'en'].includes(window.LANG) ? window.LANG : /問題名/.test(headRow.textContent) ? 'ja' : 'en';
-        const T = TEXT[lang];
-        const locale = lang === 'ja' ? 'ja-JP' : 'en-US';
+        const view = createView(headRow.textContent);
+        const { T } = view;
 
         const head = document.createElement('th');
         head.className = 'text-center no-break ac-solver-head';
         head.setAttribute('width', '10%');
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'ac-solver-refresh';
-        button.textContent = '↻';
-        button.title = T.refresh;
-        button.setAttribute('aria-label', T.refresh);
+        const button = view.makeButton();
         const status = document.createElement('span');
         status.className = 'ac-solver-status';
         head.append(T.head, button, status);
@@ -252,193 +446,92 @@
         }
         headRow.insertBefore(head, headRow.cells[COLUMN_INDEX] ?? null);
 
-        let current = null;
-        let error = null;
-        let busy = false;
-        let coolUntil = 0;
-        let inFlight = null;
-        let timer = 0;
-
-        const percent = (n, d) => (d ? `${(100 * n / d).toFixed(1)}%` : '-');
-
-        function formatTime(at, withDate = false) {
-            const date = new Date(at);
-            return withDate
-                ? date.toLocaleString(locale, { hour12: false })
-                : date.toLocaleTimeString(locale, { hour12: false });
-        }
-
-        function syncButton() {
-            button.disabled = busy || Date.now() < coolUntil;
-        }
-
-        function renderStatus() {
-            status.className = 'ac-solver-status';
-            status.replaceChildren();
-            if (busy) {
-                status.textContent = T.loading;
-            } else if (error) {
-                status.classList.add('is-error');
-                if (error.kind === 'login') {
-                    const link = document.createElement('a');
-                    link.href = `/login?continue=${encodeURIComponent(location.href)}`;
-                    link.textContent = T.errors.login;
-                    status.append(link);
-                } else {
-                    status.textContent = T.errors[error.kind];
-                }
-            } else if (current && (isLive() || current.frozen)) {
-                status.textContent = `${current.frozen ? `${T.frozen} ` : ''}${T.asOf(formatTime(current.at))}`;
-            }
-        }
-
-        function headTitle() {
-            const lines = [T.headTitle];
-            if (current) {
-                lines.push(T.participants(current.participants), T.fetchedAt(formatTime(current.at, true)));
-                if (current.frozen) lines.push(T.frozenNote);
-            }
-            if (error) lines.push(T.errorTitle[error.kind]);
-            return lines.join('\n');
-        }
+        const updater = createUpdater(render);
+        const { state } = updater;
+        button.addEventListener('click', updater.refresh);
 
         function renderCell(td, id) {
-            const counts = id && current ? current.tasks[id] : null;
+            const counts = id && state.current ? state.current.tasks[id] : null;
             td.replaceChildren();
             td.style.removeProperty('--ac-solver-rate');
             if (!counts) {
-                td.textContent = !id ? '' : !current && busy ? '…' : '-';
-                td.title = !id ? '' : current ? T.missing : error ? T.errorTitle[error.kind] : '';
+                td.textContent = !id ? '' : !state.current && state.busy ? '…' : '-';
+                td.title = !id ? '' : state.current ? T.missing : state.error ? T.errorTitle[state.error.kind] : '';
                 return;
             }
-            const { ac, tries, pending } = counts;
-            const acText = document.createElement('span');
-            acText.className = 'ac-solver-ac';
-            acText.textContent = String(ac);
             const triesText = document.createElement('span');
             triesText.className = 'ac-solver-tries';
-            triesText.textContent = ` / ${tries}`;
-            td.append(acText, triesText);
-            const all = current.participants;
-            if (all) td.style.setProperty('--ac-solver-rate', `${(100 * ac / all).toFixed(2)}%`);
-            td.title = [
-                T.cell(ac, tries),
-                T.rates(percent(ac, tries), percent(ac, all)),
-                pending ? T.pending(pending) : '',
-            ].filter(Boolean).join('\n');
+            triesText.textContent = ` / ${counts.tries}`;
+            td.append(view.acText(counts.ac), triesText);
+            const all = state.current.participants;
+            if (all) td.style.setProperty('--ac-solver-rate', `${(100 * counts.ac / all).toFixed(2)}%`);
+            td.title = view.countsTitle(counts, all);
         }
 
         function render() {
-            if (error?.kind === 'none' && !current) {
+            if (state.error?.kind === 'none' && !state.current) {
                 // 常設コンテストなど順位表の無いページには、空の列を残さない。
                 head.remove();
                 for (const { td } of cells) td.remove();
                 return;
             }
-            syncButton();
-            renderStatus();
-            head.title = headTitle();
+            button.disabled = !updater.canRefresh();
+            view.renderStatus(status, state);
+            head.title = view.summaryTitle(state);
             for (const { td, id } of cells) renderCell(td, id);
         }
 
-        const canAutoRefresh = () => AUTO_REFRESH && isLive() && !(error && FATAL.has(error.kind));
+        installStyle();
+        render();
+        updater.update();
+    }
 
-        function schedule() {
-            clearTimeout(timer);
-            if (!canAutoRefresh()) return;
-            const [min, max] = REFRESH_INTERVAL;
-            // 隠れているタブでは取りに行かず、表示に戻ったときに取り直す。
-            timer = setTimeout(() => {
-                if (!document.hidden) update();
-            }, min + Math.random() * (max - min));
+    // ===== 問題ページ: その問題の正解者数 =====
+
+    function setupTaskCount() {
+        // 「実行時間制限: 2 sec / メモリ制限: 1024 MiB」の行に続けて出す。
+        const limits = [...document.querySelectorAll('#main-container p')].find(p => /実行時間制限|Time Limit/.test(p.textContent));
+        if (!limits || limits.querySelector('.ac-solver-task')) return;
+        const view = createView(limits.textContent);
+        const { T } = view;
+
+        const box = document.createElement('span');
+        box.className = 'ac-solver-task';
+        const counts = document.createElement('span');
+        const button = view.makeButton();
+        const status = document.createElement('span');
+        status.className = 'ac-solver-status is-inline';
+        box.append(counts, button, status);
+        limits.append(box);
+
+        const updater = createUpdater(render);
+        const { state } = updater;
+        button.addEventListener('click', updater.refresh);
+
+        function render() {
+            if (state.error?.kind === 'none' && !state.current) {
+                box.remove();
+                return;
+            }
+            button.disabled = !updater.canRefresh();
+            view.renderStatus(status, state);
+            box.title = view.summaryTitle(state);
+            const task = state.current?.tasks[taskId];
+            counts.replaceChildren(` / ${T.head}: `);
+            if (task) {
+                counts.append(view.acText(task.ac), ` / ${T.tries}: ${task.tries}`);
+                counts.title = view.countsTitle(task, state.current.participants);
+            } else {
+                counts.append(!state.current && state.busy ? '…' : '-');
+                // 読込中やエラーのときは、まとめの説明（box の title）をそのまま見せる。
+                if (state.current) counts.title = T.missing;
+                else counts.removeAttribute('title');
+            }
         }
-
-        function update(force = false) {
-            inFlight ??= (async () => {
-                const cached = loadStats();
-                if (!force && isFresh(cached)) {
-                    current = cached;
-                    error = null;
-                    return;
-                }
-                // 取り直している間も、古い集計があれば表示しておく。
-                current ??= cached;
-                busy = true;
-                render();
-                try {
-                    current = await refreshStats();
-                    error = null;
-                } catch (e) {
-                    error = e instanceof LoadError ? e : new LoadError('failed');
-                    if (!(e instanceof LoadError)) console.warn('[AtCoder 正解者数]', e);
-                } finally {
-                    busy = false;
-                    coolUntil = Date.now() + COOL_DOWN;
-                    setTimeout(syncButton, COOL_DOWN);
-                }
-            })().finally(() => {
-                inFlight = null;
-                render();
-                schedule();
-            });
-            return inFlight;
-        }
-
-        function installStyle() {
-            if (document.getElementById(STYLE_ID)) return;
-            const style = document.createElement('style');
-            style.id = STYLE_ID;
-            style.textContent = `
-                .ac-solver-cell {
-                    font-variant-numeric: tabular-nums;
-                    /* 帯の長さ = 参加者（1回以上提出）のうち正解した割合 */
-                    background-image: linear-gradient(90deg, rgba(0, 170, 62, .16) var(--ac-solver-rate, 0%), transparent 0);
-                    background-repeat: no-repeat;
-                }
-                .ac-solver-ac {
-                    color: #00aa3e;
-                    font-weight: bold;
-                }
-                .ac-solver-tries {
-                    color: #888;
-                    font-size: 90%;
-                }
-                .ac-solver-refresh {
-                    margin-left: .25em;
-                    padding: 0 .2em;
-                    border: 0;
-                    background: none;
-                    color: #337ab7;
-                    font-weight: normal;
-                    line-height: 1;
-                }
-                .ac-solver-refresh:disabled {
-                    color: #ccc;
-                }
-                .ac-solver-status {
-                    display: block;
-                    color: #888;
-                    font-size: 11px;
-                    font-weight: normal;
-                }
-                .ac-solver-status.is-error,
-                .ac-solver-status.is-error a {
-                    color: #c9302c;
-                }
-            `;
-            document.head.append(style);
-        }
-
-        button.addEventListener('click', () => {
-            if (!busy && Date.now() >= coolUntil) update(true);
-        });
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden || !canAutoRefresh()) return;
-            if (!current || Date.now() - current.at >= REFRESH_INTERVAL[0]) update();
-        });
 
         installStyle();
-        update();
+        render();
+        updater.update();
     }
 
     // ===== 問題ページ: 後ろの問題の方が解かれていれば知らせる =====
@@ -462,15 +555,15 @@
                 }, NEXT_HINT_INTERVAL);
             }
             // 問題を行き来するたびに 10MB を取り直さないよう、開催中も約 8.7 分前までの集計は使い回す。
+            // 表示の側がちょうど取り直しているときは、その結果を待って同じ数で知らせる。
             let stats = loadStats();
-            if (!isFresh(stats, NEXT_HINT_INTERVAL)) {
-                try {
-                    stats = await refreshStats();
-                } catch (e) {
-                    // ログイン切れや 429 では alert を出さない。
-                    console.info('[AtCoder 正解者数]', e instanceof LoadError ? e.kind : e);
-                    return;
-                }
+            try {
+                if (refreshing) stats = await refreshing;
+                else if (!isFresh(stats, NEXT_HINT_INTERVAL)) stats = await refreshStats();
+            } catch (e) {
+                // ログイン切れや 429 では alert を出さない。
+                console.info('[AtCoder 正解者数]', e instanceof LoadError ? e.kind : e);
+                return;
             }
             // 問題数（4・6・7・8 問）や Ex などの記号は、順位表の TaskInfo の順と Assignment に従う。
             const ids = Object.keys(stats.tasks);
@@ -506,6 +599,7 @@
     }
 
     if (taskId) {
+        if (TASK_COUNT) setupTaskCount();
         if (NEXT_HINT) setupNextHint();
     } else {
         setupList();

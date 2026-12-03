@@ -6,7 +6,7 @@ AtCoder を少し便利にする [Tampermonkey](https://www.tampermonkey.net/) �
 
 | スクリプト | できること | インストール |
 | --- | --- | --- |
-| [AtCoder 正解者数表示](#atcoder-正解者数表示) | 問題一覧に正解者数 / 提出者数の列を出します。ABC の問題ページでは、後ろの問題の方が解かれていれば知らせます | [Greasy Fork](https://greasyfork.org/ja/scripts/607462) / [GitHub](https://github.com/hal-mat/atcoder-userscripts/raw/main/atcoder-solver-count.user.js) |
+| [AtCoder 正解者数表示](#atcoder-正解者数表示) | 問題一覧と各問題のページに正解者数 / 提出者数を出します。ABC の問題ページでは、後ろの問題の方が解かれていれば知らせます | [Greasy Fork](https://greasyfork.org/ja/scripts/607462) / [GitHub](https://github.com/hal-mat/atcoder-userscripts/raw/main/atcoder-solver-count.user.js) |
 | [AtCoder 部分列・部分文字列ハイライト](#atcoder-部分列部分文字列ハイライト) | 問題文の「部分文字列」「部分列」などを色分けして、読み違いを防ぎます | [Greasy Fork](https://greasyfork.org/ja/scripts/607463) / [GitHub](https://github.com/hal-mat/atcoder-userscripts/raw/main/atcoder-sequence-highlight.user.js) |
 
 ## 導入
@@ -31,7 +31,15 @@ AtCoder を少し便利にする [Tampermonkey](https://www.tampermonkey.net/) �
 - 順位表のないコンテスト（常設コンテストなど）では列を出しません。
 - 英語表示（`?lang=en`）にも対応しています。
 
-### 問題ページ（ABC の B 問題以降）
+### 問題ページ
+
+![問題ページに正解者数が出た画面](task-count-preview.png)
+
+- 「実行時間制限: 2 sec / メモリ制限: 1024 MiB」の行に続けて、その問題の正解者数 / 提出者数を出します。マウスを重ねると詳しい数が出ます。
+- 数え方、開催中の自動更新、↻、ログインや順位表のないコンテストの扱いは、問題一覧と同じです。
+- 問題一覧や別のタブで取得した集計を使い回すので、問題を行き来しても順位表を取り直しすぎません。
+
+### 後ろの問題の方が解かれていれば知らせる（ABC の B 問題以降）
 
 後ろの問題の方が正解者が多いと、`alert` で知らせます。
 
@@ -58,8 +66,9 @@ Ex AC: 5000
 
 | 定数 | 既定値 | 内容 |
 | --- | --- | --- |
-| `AUTO_REFRESH` | `true` | 開催中に問題一覧を自動で取り直す |
-| `NEXT_HINT` | `true` | 問題ページで知らせる |
+| `AUTO_REFRESH` | `true` | 開催中に正解者数を自動で取り直す |
+| `TASK_COUNT` | `true` | 問題ページに正解者数を出す |
+| `NEXT_HINT` | `true` | 後ろの問題の方が解かれていれば知らせる |
 | `NEXT_HINT_CONTESTS` | `/^abc/` | 知らせるコンテスト。ARC も含めるなら `/^(abc\|arc)/` |
 | `NEXT_HINT_SKIP` | `['A']` | 知らせない問題 |
 | `NEXT_HINT_INTERVAL` | `1 << 19` | 開催中に確かめ直す間隔（ミリ秒、約 8.7 分） |
